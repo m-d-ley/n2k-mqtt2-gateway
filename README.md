@@ -5,11 +5,38 @@ Firmware fuer ESP32 mit CAN-Transceiver VP230 (SN65HVD230, 3,3 V, nicht isoliert
 ## Funktionen
 
 - Passiver CAN-Empfang (250 kbit/s, Listen-Only), Fast-Packet-Reassemblierung
-- Alle PGNs als JSON (Rohdaten als Hex), typisierte Dekodierung fuer gaengige PGNs
+- Alle PGNs als JSON (Rohdaten als Hex), typisierte Dekodierung gaengiger PGNs
 - MQTT und MQTTS (CA-Zertifikat oder unsicher ohne Pruefung)
 - SD-Log als CSV ueber SPI, Download im Webinterface
-- GPIO: digital_in, digital_out (Ausgang, per Web/REST/MQTT), analog_in (mV), pulse (Hz), ds18b20 (1-Wire)
-- Pinbelegung von CAN, SD und Sensoren im Webinterface, mit Validierung und Pinuebersicht
+- GPIO: digital_in, digital_out, analog_in (mV), pulse (Hz), ds18b20 (1-Wire)
+- CAN- und SD-Pins sowie Sensorpins im Webinterface, mit Validierung und Pinuebersicht
+- Access-Point-Fallback zur Erstkonfiguration
+
+## Erstkonfiguration
+
+1. Nach dem Start versucht das Gateway 30 Sekunden lang, sich mit dem konfigurierten WLAN zu verbinden.
+2. Gelingt das nicht, startet ein Access Point:
+   - SSID: `N2K-Gateway-XXXX` (XXXX = letzte 4 Stellen der MAC)
+   - Passwort: `n2k-setup` (in `AP_PASS` in `src/main.cpp` aenderbar)
+   - Webinterface: `http://192.168.4.1/`
+3. Nach dem Speichern startet das Gateway neu. Verbindet es sich mit dem WLAN, wird der Access Point beendet.
+
+Der Access Point ist bewusst ein Fallback. Sobald das WLAN verbunden ist, ist er aus.
+
+## Flashen
+
+Build mit `pio run`. Dabei entsteht zusaetzlich ein Gesamtabbild:
+
+- `.pio/build/esp32dev/merged-firmware.bin`: alle Teile fuer Flash bei Adresse 0x0
+- Einzeldateien: Bootloader (0x1000), Partitionstabelle (0x8000), boot_app0 (0xe000), Firmware (0x10000)
+
+Flashen mit PlatformIO: `pio run -t upload`
+
+Flashen mit esptool (ohne PlatformIO):
+
+    esptool.py --chip esp32 --port <PORT> write_flash 0x0 merged-firmware.bin
+
+Die Partitionstabelle `partitions.csv` enthaelt eine 3 MB grosse App und eine 960 KB grosse LittleFS-Partition fuer die Konfiguration. Ein Gesamtabbild ist nur mit dieser Tabelle lauffaehig.
 
 ## Verdrahtung Standard
 
@@ -26,15 +53,6 @@ Firmware fuer ESP32 mit CAN-Transceiver VP230 (SN65HVD230, 3,3 V, nicht isoliert
 | SD MISO | GPIO 19 |
 | SD MOSI | GPIO 23 |
 
-## Build und Upload
-
-1. PlatformIO installieren, Projektordner oeffnen.
-2. `pio run -t upload`
-3. Seriellen Monitor (115200 Baud) oeffnen, IP-Adresse ablesen.
-4. Webinterface unter `http://<IP>/` aufrufen, WLAN und MQTT eintragen, Pins pruefen, speichern.
-
-Beim ersten Start ohne WLAN-Zugangsdaten laeuft das Gateway nur mit CAN und Sensoren; Konfiguration ueber das Webinterface ist nach WLAN-Verbindung moeglich.
-
 ## MQTT-Topics (Praefix standardmaessig `n2k`)
 
 | Topic | Inhalt |
@@ -49,5 +67,5 @@ Beim ersten Start ohne WLAN-Zugangsdaten laeuft das Gateway nur mit CAN und Sens
 
 - Analogeingaenge: GPIO 32 bis 36 und 39 (ADC1), bei aktivem WLAN.
 - DS18B20: 4,7 kOhm Pull-up an der Datenleitung.
-- Die Web-Oberflaeche hat keine Anmeldung. Nur in vertrauenswuerdigen Netzen betreiben.
+- Die Web-Oberflaeche hat keine Anmeldung. Access Point und Webinterface nur in vertrauenswuerdigen Umgebungen betreiben.
 - Die Firmware ist nicht am Geraet getestet. Vor dem Anschluss an ein Bordnetz zuerst nur den CAN-Empfang pruefen.
