@@ -60,6 +60,11 @@ String caPem;
 String mqttHost;
 String lastErr;
 uint32_t nextMqttTry = 0;
+bool apActive = false;
+uint32_t lastWifiOkMs = 0;
+const uint32_t AP_TIMEOUT_MS = 30000;
+const char* AP_PASS = "n2k-setup";
+String apSsid;
 
 uint32_t framesRx = 0, framesDecoded = 0, msgsPublished = 0;
 uint32_t restartAt = 0;
@@ -868,6 +873,8 @@ void setupRoutes() {
     s["msgs_published"] = msgsPublished;
     s["sd_logging"] = sdOk;
     s["sd_file"] = logName;
+  s["ap_active"] = apActive;
+  s["ap_ssid"] = apSsid;
     String out;
     serializeJson(s, out);
     r->send(200, "application/json", out);
@@ -959,6 +966,39 @@ void setupRoutes() {
   web.onNotFound([](AsyncWebServerRequest* r) { r->send(404, "text/plain", "Nicht gefunden"); });
 }
 
+// ---------- Access Point (Fallback fuer Erstkonfiguration) ----------
+void startAp() {
+  if (apActive) return;
+  if (!apSsid.length()) {
+    uint8_t mac[6];
+    WiFi.macAddress(mac);
+    char buf[32];
+    snprintf(buf, sizeof buf, "N2K-Gateway-%02X%02X", mac[4], mac[5]);
+    apSsid = buf;
+  }
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(apSsid.c_str(), AP_PASS);
+  apActive = true;
+  Serial.println("AP aktiv: " + apSsid + " / " + WiFi.softAPIP().toString());
+}
+
+void stopAp() {
+  if (!apActive) return;
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apActive = false;
+  Serial.println("AP beendet, WLAN verbunden");
+}
+
+void wifiLoop() {
+  if (WiFi.status() == WL_CONNECTED) {
+    lastWifiOkMs = millis();
+    if (apActive) stopAp();
+  } else if (!apActive && millis() - lastWifiOkMs > AP_TIMEOUT_MS) {
+    startAp();
+  }
+}
+
 // ---------- Setup / Loop ----------
 void setup() {
   Serial.begin(115200);
@@ -982,6 +1022,8 @@ void setup() {
     }
   }
   WiFi.begin(String(cfg["wifi"]["ssid"] | "").c_str(), String(cfg["wifi"]["pass"] | "").c_str());
+  WiFi.setAutoReconnect(true);
+  lastWifiOkMs = millis();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");   // fuer TLS-Zertifikatspruefung
 
   setupRoutes();
@@ -994,6 +1036,7 @@ void setup() {
 }
 
 void loop() {
+  wifiLoop();
   mqttLoop();
   canPoll();
   gpioLoop();
